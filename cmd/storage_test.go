@@ -6,13 +6,16 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/backup-blob/zfs-backup-blob/internal/testutil"
 	"github.com/cucumber/godog"
-	"github.com/testcontainers/testcontainers-go/modules/minio"
 	"net/http"
 	"os"
 )
 
-const StorageSettingsKey = "storageSettings"
+const (
+	StorageSettingsKey  = "storageSettings"
+	StorageContainerKey = "storageContainer"
+)
 
 type StorageSettings struct {
 	Url      string
@@ -72,31 +75,25 @@ func createBucket(ctx context.Context, name string) error {
 }
 
 func createStorage(ctx context.Context) (context.Context, error) {
-	con, err := minio.Run(ctx, "minio/minio:RELEASE.2024-07-16T23-46-41Z")
+	con, err := testutil.RunRustFS(ctx)
 	if err != nil {
 		return ctx, err
 	}
 
-	conStr, err := con.ConnectionString(ctx)
-
+	endpoint, err := con.Endpoint(ctx)
 	if err != nil {
+		_ = con.Terminate(context.Background())
 		return ctx, err
 	}
 
 	settings := StorageSettings{
-		Url:      "http://" + conStr,
-		Username: con.Username,
-		Password: con.Password,
+		Url:      endpoint,
+		Username: con.AccessKey,
+		Password: con.SecretKey,
 	}
 
-	go func() {
-		select {
-		case <-ctx.Done():
-			con.Terminate(ctx)
-			return
-		}
-	}()
-	return context.WithValue(ctx, StorageSettingsKey, settings), err
+	ctx = context.WithValue(ctx, StorageContainerKey, con)
+	return context.WithValue(ctx, StorageSettingsKey, settings), nil
 }
 
 func setUsername(ctx context.Context, envName string) error {
@@ -126,6 +123,12 @@ func setBaseurl(ctx context.Context) (context.Context, error) {
 }
 
 func InitStorage(sc *godog.ScenarioContext) {
+	sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+		if con, ok := ctx.Value(StorageContainerKey).(*testutil.RustFSContainer); ok && con != nil {
+			_ = con.Terminate(context.Background())
+		}
+		return ctx, nil
+	})
 	sc.Step(`the s3 base url is set as placeholder '<path>'`, setBaseurl)
 	sc.Step(`the s3 key secret is set at \'([_a-zA-Z-\/0-9@]+)\'`, setPassword)
 	sc.Step(`the s3 key id is set at \'([_a-zA-Z-\/0-9@]+)\'`, setUsername)
