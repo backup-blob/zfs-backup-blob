@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cucumber/godog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/cucumber/godog"
 )
 
 func createVolume(ctx context.Context, name string) (context.Context, error) {
@@ -31,9 +33,19 @@ func mountVolume(ctx context.Context, name string) (context.Context, error) {
 }
 
 func cleanVolumes(name string) error {
+	exists, err := datasetExists(name)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+
 	cmd := exec.Command("zfs", "destroy", "-r", name)
 	cmd.Stderr = os.Stderr
-	cmd.Run() // ignore error
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("destroy zfs dataset %s: %w", name, err)
+	}
 	return nil
 }
 
@@ -99,15 +111,17 @@ func createFileInVolume(volumeName string, fileName string, size int) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Create(volumePath + "/" + fileName)
+	f, err := os.Create(filepath.Join(volumePath, fileName))
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 
 	if err := f.Truncate(int64(size * 1024 * 1024)); err != nil {
+		_ = f.Close()
 		return err
 	}
-	return nil
+	return f.Close()
 }
 
 func InitZfs(sc *godog.ScenarioContext) {

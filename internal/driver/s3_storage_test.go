@@ -10,8 +10,8 @@ import (
 	config2 "github.com/backup-blob/zfs-backup-blob/internal/domain/config"
 	"github.com/backup-blob/zfs-backup-blob/internal/domain/mocks"
 	"github.com/backup-blob/zfs-backup-blob/internal/driver"
+	"github.com/backup-blob/zfs-backup-blob/internal/testutil"
 	. "github.com/smartystreets/goconvey/convey"
-	"github.com/testcontainers/testcontainers-go/modules/minio"
 	"log"
 	"strings"
 	"testing"
@@ -22,8 +22,8 @@ func TestSpecS3(t *testing.T) {
 	fileName := "filename.txt"
 	payload := "xoxoxoxoxoxo"
 
-	minioContainer, closFunc := setupContainer(context.Background())
-	s3Client := getClient(t, minioContainer)
+	rustfsContainer, closFunc := setupContainer(context.Background())
+	s3Client := getClient(t, rustfsContainer)
 	s3Conf := config2.S3Config{
 		Bucket:       bucket,
 		Region:       s3Client.Options().Region,
@@ -51,8 +51,8 @@ func TestSpecS3(t *testing.T) {
 				t.Setenv("AWS_ACCESS_KEY_ID", "nil")
 				t.Setenv("AWS_SECRET_ACCESS_KEY", "nil")
 				s3ConfCopy := s3Conf
-				s3ConfCopy.AccessKey = minioContainer.Username
-				s3ConfCopy.AccessSecret = minioContainer.Password
+				s3ConfCopy.AccessKey = rustfsContainer.AccessKey
+				s3ConfCopy.AccessSecret = rustfsContainer.SecretKey
 				reader := strings.NewReader(payload)
 
 				store, err := driver.NewS3StorageFromConfig(&s3ConfCopy, mocks.NewMockLogger())
@@ -135,34 +135,34 @@ func createBucket(name string, s3Client *s3.Client) {
 	}
 }
 
-func getClient(t *testing.T, container *minio.MinioContainer) *s3.Client {
-	endpoint, err := container.ConnectionString(context.Background())
+func getClient(t *testing.T, container *testutil.RustFSContainer) *s3.Client {
+	endpoint, err := container.Endpoint(context.Background())
 	if err != nil {
 		panic(err)
 	}
-	t.Setenv("AWS_ACCESS_KEY_ID", container.Username)
-	t.Setenv("AWS_SECRET_ACCESS_KEY", container.Password)
+	t.Setenv("AWS_ACCESS_KEY_ID", container.AccessKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", container.SecretKey)
 	sdkConfig, err := config.LoadDefaultConfig(context.Background())
 	if err != nil {
 		panic(err)
 	}
 	client := s3.NewFromConfig(sdkConfig, func(options *s3.Options) {
-		options.BaseEndpoint = aws.String("http://" + endpoint)
+		options.BaseEndpoint = aws.String(endpoint)
 		options.UsePathStyle = true
 		options.Region = "us-east-1"
 	})
 	return client
 }
 
-func setupContainer(ctx context.Context) (*minio.MinioContainer, func()) {
-	minioContainer, err := minio.Run(ctx, "minio/minio:RELEASE.2024-07-16T23-46-41Z")
+func setupContainer(ctx context.Context) (*testutil.RustFSContainer, func()) {
+	rustfsContainer, err := testutil.RunRustFS(ctx)
 	if err != nil {
 		log.Fatalf("failed to start container: %s", err)
 	}
 
-	//Clean up the container
-	return minioContainer, func() {
-		if err := minioContainer.Terminate(ctx); err != nil {
+	// Clean up the container
+	return rustfsContainer, func() {
+		if err := rustfsContainer.Terminate(ctx); err != nil {
 			log.Fatalf("failed to terminate container: %s", err)
 		}
 	}

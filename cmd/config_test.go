@@ -15,6 +15,7 @@ func loadConfig(ctx context.Context, fileName string) (context.Context, error) {
 	if err != nil {
 		return ctx, err
 	}
+	defer f.Close()
 	data, errRA := io.ReadAll(f)
 	if errRA != nil {
 		return ctx, errRA
