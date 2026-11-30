@@ -115,6 +115,7 @@ func createFileInVolume(volumeName string, fileName string, size int) error {
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 
 	if err := f.Truncate(int64(size * 1024 * 1024)); err != nil {
 		_ = f.Close()
