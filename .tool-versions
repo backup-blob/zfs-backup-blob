@@ -1,2 +1,2 @@
-golang 1.24.1
-golangci-lint 2.0.2
+golang 1.27.4
+golangci-lint 2.15.0
